@@ -16,6 +16,7 @@
 
 **Deployment**
 - [Deployment Guide](Deployment-Guide)
+- [GitHub Actions CI/CD](GitHub-Actions)
 
 ---
 
