@@ -9,6 +9,11 @@
 - [Firebase Configuration](Firebase-Configuration)
 - [Development Workflow](Development-Workflow)
 
+**Advanced Topics**
+- [Firebase Limitations](Firebase-Limitations)
+- [Email Templates](Email-Templates)
+- [API Reference](API-Reference)
+
 **Deployment**
 - [Deployment Guide](Deployment-Guide)
 
