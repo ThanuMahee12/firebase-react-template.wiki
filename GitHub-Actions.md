@@ -14,21 +14,75 @@ GitHub Actions will automatically deploy your app to Firebase whenever you push 
 - ✅ Deployment history
 - ✅ Code quality checks (format, lint)
 
-### CI/CD Workflow Diagram
+### CI/CD Pipeline Diagram
+
+The complete CI/CD pipeline runs in 4 sequential jobs:
 
 ```mermaid
 graph TD
-    A[Push to main branch] --> B[Checkout Code]
-    B --> C[Setup Node.js]
-    C --> D[Install Dependencies]
-    D --> E{Format Check}
-    E -->|Pass| F{Lint Check}
-    E -->|Fail| G[❌ Stop - Fix Formatting]
-    F -->|Pass| H[Build Project]
-    F -->|Fail| I[❌ Stop - Fix Lint Errors]
-    H -->|Success| J[Deploy to Firebase]
-    H -->|Fail| K[❌ Stop - Fix Build Errors]
-    J --> L[✅ Live on Firebase Hosting]
+    A[Push to main branch] --> B{Job 1: Format & Lint}
+    B -->|Pass| C[Job 2: Create Version Tag]
+    B -->|Fail| X1[❌ Pipeline Stops]
+
+    C --> D[Calculate Version]
+    D --> E[Update package.json]
+    E --> F[Create Git Tag]
+    F --> G[Push Tag to GitHub]
+
+    G --> H{Job 3: Build & Deploy}
+    H --> I[Checkout at Tag]
+    I --> J[Build Project]
+    J --> K[Deploy to Firebase with Tag]
+    K --> L[✅ Live on Firebase]
+
+    G --> M{Job 4: Create Release}
+    L --> M
+    M --> N[Create Archives]
+    N --> O[Generate Release Notes]
+    O --> P[Publish GitHub Release]
+    P --> Q[✅ Release Published]
+```
+
+### Sequential Job Flow
+
+```mermaid
+sequenceDiagram
+    participant Dev as Developer
+    participant GH as GitHub
+    participant Job1 as Format & Lint
+    participant Job2 as Version & Tag
+    participant Job3 as Build & Deploy
+    participant Job4 as Release
+    participant FB as Firebase Hosting
+
+    Dev->>GH: Push to main
+    GH->>Job1: Start Job 1
+    Job1->>Job1: Check formatting (Prettier)
+    Job1->>Job1: Run linter (ESLint)
+
+    alt Format or Lint Fails
+        Job1->>GH: ❌ Stop pipeline
+    end
+
+    Job1->>Job2: ✅ Checks passed, start Job 2
+    Job2->>Job2: Analyze commit message
+    Job2->>Job2: Calculate new version
+    Job2->>Job2: Update package.json
+    Job2->>GH: Create & push Git tag
+
+    Job2->>Job3: ✅ Tag created, start Job 3
+    Job3->>Job3: Checkout code at tag
+    Job3->>Job3: Build project
+    Job3->>FB: Deploy with version tag
+    FB->>Job3: ✅ Deployment complete
+
+    Job2->>Job4: Start Job 4
+    Job3->>Job4: Wait for deployment
+    Job4->>Job4: Build project for archives
+    Job4->>Job4: Create source & build archives
+    Job4->>Job4: Generate release notes
+    Job4->>GH: Publish GitHub Release
+    GH->>Dev: ✅ Complete pipeline success
 ```
 
 ---
@@ -384,14 +438,14 @@ jobs:
           projectId: your-project-id
 ```
 
-### Simplified Format-Lint-Deploy (Recommended)
+### Unified CI/CD Pipeline (Current Implementation)
 
-This is a streamlined workflow that checks code formatting and linting before deploying to Firebase. Deployment will **fail** if formatting or linting errors exist.
+This project uses a single unified workflow that handles everything in sequence: format → lint → version → tag → deploy → release. The pipeline ensures code quality before deployment and includes the version tag in the Firebase deployment.
 
-**File:** `.github/workflows/deploy.yml`
+**File:** `.github/workflows/ci-cd.yml`
 
 ```yaml
-name: Deploy to Firebase Hosting
+name: CI/CD Pipeline - Format, Lint, Tag, Release, Deploy
 
 on:
   push:
@@ -399,94 +453,86 @@ on:
       - main
 
 jobs:
-  lint-and-deploy:
+  # Job 1: Format and Lint Checks
+  format-and-lint:
+    name: Format and Lint Checks
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
 
-      - name: Install dependencies
-        run: npm ci
+  # Job 2: Create Version and Tag
+  create-version-and-tag:
+    needs: format-and-lint
+    runs-on: ubuntu-latest
+    outputs:
+      new_version: ${{ steps.new_version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # ... version calculation logic ...
+      - name: Create and push Git tag
+        run: |
+          git tag -a ${{ steps.new_version.outputs.version }} -m "Release"
+          git push origin ${{ steps.new_version.outputs.version }}
 
-      - name: Check code formatting
-        run: npm run format:check
-
-      - name: Run linter
-        run: npm run lint
-
-      - name: Build project
-        run: npm run build
-
-      - name: Deploy to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
+  # Job 3: Build and Deploy to Firebase
+  build-and-deploy:
+    needs: create-version-and-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-version-and-tag.outputs.new_version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm run build
+      - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          channelId: live
           projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+
+  # Job 4: Create GitHub Release
+  create-github-release:
+    needs: [create-version-and-tag, build-and-deploy]
+    runs-on: ubuntu-latest
+    steps:
+      # ... create release archives and publish ...
 ```
 
-**Workflow Steps Diagram:**
+**Pipeline Features:**
 
-```mermaid
-sequenceDiagram
-    participant GH as GitHub
-    participant Runner as CI Runner
-    participant Firebase as Firebase Hosting
-
-    GH->>Runner: Trigger on push to main
-    Runner->>Runner: Checkout code
-    Runner->>Runner: Setup Node.js 20
-    Runner->>Runner: Install dependencies (npm ci)
-
-    Runner->>Runner: Check formatting (Prettier)
-    alt Formatting fails
-        Runner->>GH: ❌ Workflow failed
-    end
-
-    Runner->>Runner: Run linter (ESLint)
-    alt Linting fails
-        Runner->>GH: ❌ Workflow failed
-    end
-
-    Runner->>Runner: Build project (Vite)
-    alt Build fails
-        Runner->>GH: ❌ Workflow failed
-    end
-
-    Runner->>Firebase: Deploy to hosting
-    Firebase->>GH: ✅ Deployment successful
-```
+1. **Job 1 - Format & Lint**: Validates code quality
+2. **Job 2 - Version & Tag**: Creates semantic version tag
+3. **Job 3 - Build & Deploy**: Deploys to Firebase with version tag
+4. **Job 4 - Release**: Publishes GitHub Release with archives
 
 **Benefits:**
-- ✅ Single job (faster execution)
-- ✅ Format check ensures consistent code style
-- ✅ Lint check catches code quality issues
-- ✅ If format or lint fails, deployment is blocked
-- ✅ Uses `FIREBASE_PROJECT_ID` secret instead of hardcoding
-- ✅ Uses Node.js 20 (latest LTS)
-- ✅ npm caching for faster installs
+- ✅ Sequential execution ensures proper order
+- ✅ Code quality verified before versioning
+- ✅ Version tag created before deployment
+- ✅ Firebase deployment includes version tag
+- ✅ GitHub Release created with build artifacts
+- ✅ Automatic semantic versioning from commit messages
+- ✅ Complete CI/CD pipeline in one workflow
 
-**Required GitHub Secrets for this workflow:**
+**Required GitHub Secrets:**
 1. `FIREBASE_SERVICE_ACCOUNT` - Service account JSON
 2. `FIREBASE_PROJECT_ID` - Your Firebase project ID
 
-**Required npm scripts in `package.json`:**
-```json
-{
-  "scripts": {
-    "format:check": "prettier --check .",
-    "lint": "eslint ."
-  }
-}
-```
+**Commit Message Convention:**
+- `breaking:` or `major:` → Major version bump (v1.0.0 → v2.0.0)
+- `feat:` or `minor:` → Minor version bump (v1.0.0 → v1.1.0)
+- All others → Patch version bump (v1.0.0 → v1.0.1)
 
 ---
 
