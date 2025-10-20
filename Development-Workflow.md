@@ -23,13 +23,30 @@ Edit files in `src/` directory:
 - Check browser console for errors
 - Test functionality manually
 
-### 4. Lint Code
+### 4. Format and Lint Code
 
 ```bash
+# Format code with Prettier
+npm run format
+
+# Check linting
 npm run lint
 ```
 
 Fix any errors or warnings before committing.
+
+**Pre-commit Checklist:**
+```mermaid
+graph LR
+    A[Code Changes] --> B[Format Code]
+    B --> C{Format Check}
+    C -->|Pass| D[Run Lint]
+    C -->|Fail| B
+    D --> E{Lint Check}
+    E -->|Pass| F[Ready to Commit]
+    E -->|Fail| G[Fix Errors]
+    G --> D
+```
 
 ## Feature Development Workflow
 
@@ -59,14 +76,24 @@ npm run build
 npm run preview
 ```
 
-### 5. Commit Changes
+### 5. Format and Lint
+
+```bash
+# Format code
+npm run format
+
+# Check lint
+npm run lint
+```
+
+### 6. Commit Changes
 
 ```bash
 git add .
 git commit -m "feat: add new feature"
 ```
 
-### 6. Push and Create PR
+### 7. Push and Create PR
 
 ```bash
 git push origin feature/new-feature
@@ -300,7 +327,11 @@ firebase deploy
 npm run dev              # Start dev server
 npm run build            # Production build
 npm run preview          # Preview build
-npm run lint             # Run linter
+
+# Code Quality
+npm run format           # Format code with Prettier
+npm run format:check     # Check if code is formatted
+npm run lint             # Run ESLint
 
 # Firebase
 firebase login           # Login to Firebase

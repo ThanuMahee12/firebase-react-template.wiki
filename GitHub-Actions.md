@@ -12,6 +12,24 @@ GitHub Actions will automatically deploy your app to Firebase whenever you push 
 - ✅ Preview deployments for pull requests
 - ✅ Consistent deployment process
 - ✅ Deployment history
+- ✅ Code quality checks (format, lint)
+
+### CI/CD Workflow Diagram
+
+```mermaid
+graph TD
+    A[Push to main branch] --> B[Checkout Code]
+    B --> C[Setup Node.js]
+    C --> D[Install Dependencies]
+    D --> E{Format Check}
+    E -->|Pass| F{Lint Check}
+    E -->|Fail| G[❌ Stop - Fix Formatting]
+    F -->|Pass| H[Build Project]
+    F -->|Fail| I[❌ Stop - Fix Lint Errors]
+    H -->|Success| J[Deploy to Firebase]
+    H -->|Fail| K[❌ Stop - Fix Build Errors]
+    J --> L[✅ Live on Firebase Hosting]
+```
 
 ---
 
@@ -88,6 +106,22 @@ Example JSON structure:
   "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-xxxxx%40your-project-id.iam.gserviceaccount.com"
 }
 ```
+
+### Add Firebase Project ID
+
+**Secret Name:** `FIREBASE_PROJECT_ID`
+
+**Secret Value:**
+- Find your project ID in Firebase Console (Project Settings)
+- Or check your `.firebaserc` file
+- Example: `my-firebase-project-123`
+
+**Steps:**
+1. Go to GitHub repository → Settings → Secrets and variables → Actions
+2. Click "New repository secret"
+3. Name: `FIREBASE_PROJECT_ID`
+4. Value: Your project ID
+5. Click "Add secret"
 
 ### Add Environment Variables
 
@@ -348,6 +382,110 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           channelId: live
           projectId: your-project-id
+```
+
+### Simplified Format-Lint-Deploy (Recommended)
+
+This is a streamlined workflow that checks code formatting and linting before deploying to Firebase. Deployment will **fail** if formatting or linting errors exist.
+
+**File:** `.github/workflows/deploy.yml`
+
+```yaml
+name: Deploy to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  lint-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check code formatting
+        run: npm run format:check
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Build project
+        run: npm run build
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+```
+
+**Workflow Steps Diagram:**
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub
+    participant Runner as CI Runner
+    participant Firebase as Firebase Hosting
+
+    GH->>Runner: Trigger on push to main
+    Runner->>Runner: Checkout code
+    Runner->>Runner: Setup Node.js 20
+    Runner->>Runner: Install dependencies (npm ci)
+
+    Runner->>Runner: Check formatting (Prettier)
+    alt Formatting fails
+        Runner->>GH: ❌ Workflow failed
+    end
+
+    Runner->>Runner: Run linter (ESLint)
+    alt Linting fails
+        Runner->>GH: ❌ Workflow failed
+    end
+
+    Runner->>Runner: Build project (Vite)
+    alt Build fails
+        Runner->>GH: ❌ Workflow failed
+    end
+
+    Runner->>Firebase: Deploy to hosting
+    Firebase->>GH: ✅ Deployment successful
+```
+
+**Benefits:**
+- ✅ Single job (faster execution)
+- ✅ Format check ensures consistent code style
+- ✅ Lint check catches code quality issues
+- ✅ If format or lint fails, deployment is blocked
+- ✅ Uses `FIREBASE_PROJECT_ID` secret instead of hardcoding
+- ✅ Uses Node.js 20 (latest LTS)
+- ✅ npm caching for faster installs
+
+**Required GitHub Secrets for this workflow:**
+1. `FIREBASE_SERVICE_ACCOUNT` - Service account JSON
+2. `FIREBASE_PROJECT_ID` - Your Firebase project ID
+
+**Required npm scripts in `package.json`:**
+```json
+{
+  "scripts": {
+    "format:check": "prettier --check .",
+    "lint": "eslint ."
+  }
+}
 ```
 
 ---

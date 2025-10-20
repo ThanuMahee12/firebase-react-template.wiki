@@ -8,6 +8,7 @@
 **Configuration**
 - [Firebase Configuration](Firebase-Configuration)
 - [Development Workflow](Development-Workflow)
+- [Code Style & Formatting](Code-Style)
 
 **Advanced Topics**
 - [Firebase Limitations](Firebase-Limitations)
